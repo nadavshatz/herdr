@@ -5,7 +5,7 @@ use ratatui::{
 };
 
 use crate::app::{
-    state::{AppState, DragState, DragTarget, Mode, NavigatorTarget},
+    state::{AppState, DragState, DragTarget, Mode, NavigatorTarget, PICKER_FALLBACK_VIEWPORT},
     App,
 };
 
@@ -19,6 +19,76 @@ fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
 }
 
 impl App {
+    fn handle_picker_mouse(&mut self, mouse: MouseEvent) {
+        // Entries and hit-test geometry are computed up front with immutable
+        // borrows; the mutable picker borrow starts afterwards.
+        let entries = match self.state.mode {
+            Mode::WorkspacePicker => self
+                .state
+                .workspace_picker_entries_from(&self.terminal_runtimes),
+            _ => self
+                .state
+                .agent_picker_entries_from(&self.terminal_runtimes),
+        };
+        let search_hit = self.state.picker_search_contains(mouse.column, mouse.row);
+        let popup_hit = self.state.picker_popup_contains(mouse.column, mouse.row);
+        let viewport = self.state.picker_viewport();
+        let scroll = match self.state.mode {
+            Mode::WorkspacePicker => self.state.workspace_picker.scroll,
+            _ => self.state.agent_picker.scroll,
+        };
+        let row_hit = self
+            .state
+            .picker_filtered_position_at(scroll, mouse.column, mouse.row);
+        let picker = match self.state.mode {
+            Mode::WorkspacePicker => &mut self.state.workspace_picker,
+            _ => &mut self.state.agent_picker,
+        };
+        picker.viewport = viewport;
+        match mouse.kind {
+            MouseEventKind::Moved => {
+                if let Some(pos) = row_hit {
+                    let filtered = picker.filtered_indices(&entries);
+                    if let Some(entry_idx) = filtered.get(pos).copied() {
+                        picker.selected = entry_idx;
+                    }
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                if search_hit {
+                    picker.search_focused = true;
+                    return;
+                }
+                let mut accept_target = None;
+                if let Some(pos) = row_hit {
+                    let filtered = picker.filtered_indices(&entries);
+                    if let Some(entry_idx) = filtered.get(pos).copied() {
+                        picker.selected = entry_idx;
+                        accept_target = entries.get(entry_idx).map(|entry| entry.target);
+                    }
+                }
+                if let Some(target) = accept_target {
+                    self.state.focus_picker_target(target);
+                    return;
+                }
+                if !popup_hit {
+                    leave_modal(&mut self.state);
+                }
+            }
+            MouseEventKind::ScrollUp => {
+                picker.scroll = picker.scroll.saturating_sub(3);
+            }
+            MouseEventKind::ScrollDown => {
+                let max = picker
+                    .filtered_indices(&entries)
+                    .len()
+                    .saturating_sub(viewport);
+                picker.scroll = picker.scroll.saturating_add(3).min(max);
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn handle_overlay_mouse(&mut self, mouse: MouseEvent) -> bool {
         if self.state.mode == Mode::ReleaseNotes {
             match mouse.kind {
@@ -190,6 +260,11 @@ impl App {
             return true;
         }
 
+        if matches!(self.state.mode, Mode::WorkspacePicker | Mode::AgentPicker) {
+            self.handle_picker_mouse(mouse);
+            return true;
+        }
+
         if self.state.mode == Mode::KeybindHelp {
             match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left)
@@ -351,6 +426,91 @@ impl AppState {
     pub(crate) fn navigator_row_caret_at(&self, col: u16) -> bool {
         let body = self.navigator_body_rect();
         col <= body.x.saturating_add(3)
+    }
+
+    // -- Workspace / agent pickers -------------------------------------------
+
+    pub(crate) fn picker_popup_rect(&self) -> Rect {
+        let area = self.onboarding_full_area();
+        let margin_x = (area.width / 8).max(4);
+        let margin_y = (area.height / 6).max(2);
+        let width = area.width.saturating_sub(margin_x.saturating_mul(2));
+        let height = area.height.saturating_sub(margin_y.saturating_mul(2));
+        Rect::new(
+            area.x + margin_x,
+            area.y + margin_y,
+            width.max(4),
+            height.max(4),
+        )
+    }
+
+    pub(crate) fn picker_inner_rect(&self) -> Rect {
+        Block::default()
+            .borders(Borders::ALL)
+            .inner(self.picker_popup_rect())
+    }
+
+    /// Search line: first inner row.
+    pub(crate) fn picker_search_rect(&self) -> Rect {
+        let inner = self.picker_inner_rect();
+        Rect::new(inner.x, inner.y, inner.width, inner.height.min(1))
+    }
+
+    /// Result rows start after the search line and a separator, and stop
+    /// before the footer hint line.
+    pub(crate) fn picker_body_rect(&self) -> Rect {
+        let inner = self.picker_inner_rect();
+        if inner.height <= 3 {
+            return Rect::default();
+        }
+        Rect::new(
+            inner.x,
+            inner.y + 2,
+            inner.width,
+            inner.height.saturating_sub(3),
+        )
+    }
+
+    pub(crate) fn picker_footer_rect(&self) -> Rect {
+        let inner = self.picker_inner_rect();
+        Rect::new(
+            inner.x,
+            inner.y + inner.height.saturating_sub(1),
+            inner.width,
+            inner.height.min(1),
+        )
+    }
+
+    /// Result rows the picker body can show right now. Falls back to a
+    /// conservative guess before layout geometry exists.
+    pub(crate) fn picker_viewport(&self) -> usize {
+        match self.picker_body_rect().height as usize {
+            0 => PICKER_FALLBACK_VIEWPORT,
+            height => height,
+        }
+    }
+
+    pub(crate) fn picker_popup_contains(&self, col: u16, row: u16) -> bool {
+        rect_contains(self.picker_popup_rect(), col, row)
+    }
+
+    pub(crate) fn picker_search_contains(&self, col: u16, row: u16) -> bool {
+        rect_contains(self.picker_search_rect(), col, row)
+    }
+
+    /// Filtered-list position of the row under (col, row), given the current
+    /// scroll offset.
+    pub(crate) fn picker_filtered_position_at(
+        &self,
+        scroll: usize,
+        col: u16,
+        row: u16,
+    ) -> Option<usize> {
+        let body = self.picker_body_rect();
+        if !rect_contains(body, col, row) {
+            return None;
+        }
+        Some(scroll.saturating_add(row.saturating_sub(body.y) as usize))
     }
 
     pub(super) fn onboarding_modal_inner(&self, popup_w: u16, popup_h: u16) -> Option<Rect> {

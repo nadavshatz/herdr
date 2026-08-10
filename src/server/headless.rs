@@ -950,6 +950,20 @@ impl HeadlessServer {
             crate::render_prof::event("full_render_cause.deferred_worktree_submit");
         }
 
+        if self.app.state.request_accept_workspace_picker {
+            self.app.state.request_accept_workspace_picker = false;
+            self.app.accept_workspace_picker_selection();
+            needs_render = true;
+            crate::render_prof::event("full_render_cause.deferred_picker_accept");
+        }
+
+        if self.app.state.request_accept_agent_picker {
+            self.app.state.request_accept_agent_picker = false;
+            self.app.accept_agent_picker_selection();
+            needs_render = true;
+            crate::render_prof::event("full_render_cause.deferred_picker_accept");
+        }
+
         if self.app.state.request_reload_config {
             self.app.state.request_reload_config = false;
             self.reload_server_config(true);

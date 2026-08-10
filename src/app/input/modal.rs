@@ -12,6 +12,7 @@ use crate::{
     },
     input::TerminalKey,
     layout::NavDirection,
+    terminal::TerminalRuntimeRegistry,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,6 +287,202 @@ pub(crate) fn insert_navigator_search_text(
     state.select_first_navigator_match_from(terminal_runtimes);
 }
 
+fn handle_picker_key(
+    state: &mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    key: KeyEvent,
+    picker: Mode,
+) {
+    let search_focused = match picker {
+        Mode::WorkspacePicker => state.workspace_picker.search_focused,
+        _ => state.agent_picker.search_focused,
+    };
+    if search_focused {
+        // Pickers open in search mode, so Esc on an untouched picker has to
+        // close it outright rather than stranding the user in list mode.
+        if key.code == KeyCode::Esc && picker_query_is_empty(state, picker) {
+            leave_modal(state);
+            return;
+        }
+        let (entries, picker_state) = picker_entries_and_state(state, terminal_runtimes, picker);
+        match key.code {
+            KeyCode::Esc => {
+                picker_state.search_focused = false;
+            }
+            KeyCode::Backspace => {
+                picker_state.query.pop();
+                picker_state.select_first_match(&entries);
+            }
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => {
+                picker_state.query.clear();
+                picker_state.select_first_match(&entries);
+            }
+            KeyCode::Up => picker_state.move_selection(&entries, -1),
+            KeyCode::Down => picker_state.move_selection(&entries, 1),
+            KeyCode::Char('n') if key.modifiers == KeyModifiers::CONTROL => {
+                picker_state.move_selection(&entries, 1)
+            }
+            KeyCode::Char('p') if key.modifiers == KeyModifiers::CONTROL => {
+                picker_state.move_selection(&entries, -1)
+            }
+            KeyCode::Char(c)
+                if (key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT)
+                    && !c.is_control() =>
+            {
+                picker_state.query.push(c);
+                picker_state.select_first_match(&entries);
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    match key.code {
+        KeyCode::Esc => leave_modal(state),
+        KeyCode::Enter => accept_picker_selection(state, terminal_runtimes, picker),
+        KeyCode::Char('/') => match picker {
+            Mode::WorkspacePicker => state.workspace_picker.search_focused = true,
+            _ => state.agent_picker.search_focused = true,
+        },
+        KeyCode::Char('j') | KeyCode::Down => {
+            let (entries, picker_state) =
+                picker_entries_and_state(state, terminal_runtimes, picker);
+            picker_state.move_selection(&entries, 1);
+        }
+        KeyCode::Char('k') | KeyCode::Up => {
+            let (entries, picker_state) =
+                picker_entries_and_state(state, terminal_runtimes, picker);
+            picker_state.move_selection(&entries, -1);
+        }
+        KeyCode::Home => {
+            let (entries, picker_state) =
+                picker_entries_and_state(state, terminal_runtimes, picker);
+            let indices = picker_state.filtered_indices(&entries);
+            if let Some(first) = indices.first() {
+                picker_state.selected = *first;
+                picker_state.ensure_selection_visible(&entries);
+            }
+        }
+        KeyCode::End => {
+            let (entries, picker_state) =
+                picker_entries_and_state(state, terminal_runtimes, picker);
+            let indices = picker_state.filtered_indices(&entries);
+            if let Some(last) = indices.last() {
+                picker_state.selected = *last;
+                picker_state.ensure_selection_visible(&entries);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn handle_workspace_picker_key(
+    state: &mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    key: KeyEvent,
+) {
+    handle_picker_key(state, terminal_runtimes, key, Mode::WorkspacePicker);
+}
+
+pub(crate) fn handle_agent_picker_key(
+    state: &mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    key: KeyEvent,
+) {
+    handle_picker_key(state, terminal_runtimes, key, Mode::AgentPicker);
+}
+
+/// Headless-server entry point: same keys, except Enter is deferred through
+/// the request flag so the headless loop accepts via the runtime API.
+pub(crate) fn handle_picker_key_headless(
+    state: &mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    key: KeyEvent,
+) {
+    match (state.mode, key.code) {
+        (Mode::WorkspacePicker, KeyCode::Enter) => state.request_accept_workspace_picker = true,
+        (Mode::AgentPicker, KeyCode::Enter) => state.request_accept_agent_picker = true,
+        (Mode::WorkspacePicker, _) => {
+            handle_picker_key(state, terminal_runtimes, key, Mode::WorkspacePicker)
+        }
+        (Mode::AgentPicker, _) => {
+            handle_picker_key(state, terminal_runtimes, key, Mode::AgentPicker)
+        }
+        _ => {}
+    }
+}
+
+fn picker_query_is_empty(state: &AppState, picker: Mode) -> bool {
+    let query = match picker {
+        Mode::WorkspacePicker => &state.workspace_picker.query,
+        _ => &state.agent_picker.query,
+    };
+    query.trim().is_empty()
+}
+
+fn picker_entries_and_state<'a>(
+    state: &'a mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    picker: Mode,
+) -> (
+    Vec<crate::app::state::PickerEntry>,
+    &'a mut crate::app::state::PickerState,
+) {
+    let entries = match picker {
+        Mode::WorkspacePicker => state.workspace_picker_entries_from(terminal_runtimes),
+        _ => state.agent_picker_entries_from(terminal_runtimes),
+    };
+    let viewport = state.picker_viewport();
+    let picker_state = match picker {
+        Mode::WorkspacePicker => &mut state.workspace_picker,
+        _ => &mut state.agent_picker,
+    };
+    picker_state.viewport = viewport;
+    (entries, picker_state)
+}
+
+fn accept_picker_selection(
+    state: &mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    picker: Mode,
+) {
+    let (picker_state, entries) = match picker {
+        Mode::WorkspacePicker => (
+            &state.workspace_picker,
+            state.workspace_picker_entries_from(terminal_runtimes),
+        ),
+        _ => (
+            &state.agent_picker,
+            state.agent_picker_entries_from(terminal_runtimes),
+        ),
+    };
+    let Some(entry_idx) = picker_state.selected_entry_index(&entries) else {
+        leave_modal(state);
+        return;
+    };
+    let Some(target) = entries.get(entry_idx).map(|entry| entry.target) else {
+        leave_modal(state);
+        return;
+    };
+    state.focus_picker_target(target);
+}
+
+pub(crate) fn insert_picker_search_text(
+    state: &mut AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    picker: Mode,
+    text: &str,
+) {
+    let (entries, picker_state) = picker_entries_and_state(state, terminal_runtimes, picker);
+    if !picker_state.search_focused {
+        return;
+    }
+    picker_state
+        .query
+        .extend(text.chars().filter(|ch| !ch.is_control()));
+    picker_state.select_first_match(&entries);
+}
+
 pub(crate) fn insert_keybind_help_query_text(state: &mut AppState, text: &str) {
     if !state.keybind_help.search_focused {
         return;
@@ -448,7 +645,7 @@ pub(super) fn open_new_tab_dialog(state: &mut AppState) {
     state.mode = Mode::RenameTab;
 }
 
-pub(super) fn leave_modal(state: &mut AppState) {
+pub(crate) fn leave_modal(state: &mut AppState) {
     if state.active.is_some() {
         state.mode = Mode::Terminal;
     } else {

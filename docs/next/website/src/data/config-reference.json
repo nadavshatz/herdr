@@ -278,6 +278,24 @@
           "description": "Open the session navigator."
         },
         {
+          "key": "keys.find_workspace",
+          "type": "keybinding",
+          "default": "\"prefix+shift+f\"",
+          "description": "Fuzzy-find a workspace by name or directory and switch to it."
+        },
+        {
+          "key": "keys.find_agent",
+          "type": "keybinding",
+          "default": "\"prefix+shift+a\"",
+          "description": "Fuzzy-find an agent by name and focus its pane."
+        },
+        {
+          "key": "keys.focus_agent_panel",
+          "type": "keybinding",
+          "default": "\"prefix+a\"",
+          "description": "Focus the first agent in the agent panel."
+        },
+        {
           "key": "keys.navigate_workspace_up",
           "type": "keybinding",
           "default": "\"up\"",

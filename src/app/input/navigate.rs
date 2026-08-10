@@ -446,6 +446,12 @@ impl App {
             NavigateAction::OpenNavigator => {
                 self.state.open_navigator_from(&self.terminal_runtimes)
             }
+            NavigateAction::OpenWorkspacePicker => self.open_workspace_picker_via_state(),
+            NavigateAction::OpenAgentPicker => self.open_agent_picker_via_state(),
+            NavigateAction::FocusAgentPanel => {
+                self.focus_first_agent_panel_entry();
+                leave_navigate_mode(&mut self.state);
+            }
         }
 
         finish_action_context(&mut self.state, context, previous_mode);
@@ -1430,6 +1436,9 @@ pub(crate) enum NavigateAction {
     OpenNotificationTarget,
     Detach,
     OpenNavigator,
+    OpenWorkspacePicker,
+    OpenAgentPicker,
+    FocusAgentPanel,
 }
 
 fn copy_mode_survives_prefix_action(action: NavigateAction) -> bool {
@@ -1578,6 +1587,9 @@ fn non_indexed_action_for_key(
         ),
         (&kb.detach, NavigateAction::Detach),
         (&kb.goto, NavigateAction::OpenNavigator),
+        (&kb.find_workspace, NavigateAction::OpenWorkspacePicker),
+        (&kb.find_agent, NavigateAction::OpenAgentPicker),
+        (&kb.focus_agent_panel, NavigateAction::FocusAgentPanel),
     ] {
         if action_matches(bindings, key, dispatch) {
             return Some(action);
@@ -1858,9 +1870,24 @@ pub(super) fn execute_navigate_action_in_context(
             leave_navigate_mode(state);
         }
         NavigateAction::OpenNavigator => state.open_navigator_from(terminal_runtimes),
+        NavigateAction::OpenWorkspacePicker => state.open_workspace_picker_from(terminal_runtimes),
+        NavigateAction::OpenAgentPicker => state.open_agent_picker_from(terminal_runtimes),
+        NavigateAction::FocusAgentPanel => {
+            if let Some((ws_idx, pane_id)) = agent_panel_first_target(state) {
+                state.focus_pane_in_workspace(ws_idx, pane_id);
+                state.ensure_agent_panel_entry_visible(0);
+            }
+            leave_navigate_mode(state);
+        }
     }
 
     finish_action_context(state, context, previous_mode);
+}
+
+#[cfg(test)]
+fn agent_panel_first_target(state: &AppState) -> Option<(usize, crate::layout::PaneId)> {
+    let entry = crate::ui::agent_panel_entries(state).into_iter().next()?;
+    Some((entry.ws_idx, entry.pane_id))
 }
 
 fn workspace_action_target(state: &AppState, context: ActionContext) -> Option<usize> {

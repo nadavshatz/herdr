@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `keys.find_workspace` (`prefix+shift+f`) and `keys.find_agent` (`prefix+shift+a`) now open filter-as-you-type pickers that jump to a workspace by name, directory, or branch, or to any agent in the session by name, kind, workspace, or pane title. `keys.focus_agent_panel` (`prefix+a`) focuses the first agent in the sidebar's agents list.
 - The desktop tab bar now has configurable right-aligned status entries for zoom state, hostname, date/time, literal text, and asynchronously refreshed command output.
 - Optional `keys.move_tab_previous` and `keys.move_tab_next` bindings now reorder the active tab in place, wrapping at either end.
 - Optional `keys.resize_pane_left`, `keys.resize_pane_down`, `keys.resize_pane_up`, and `keys.resize_pane_right` bindings now resize the focused pane in one keystroke without entering resize mode.

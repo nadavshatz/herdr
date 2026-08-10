@@ -130,6 +130,8 @@ split_horizontal = "prefix+minus"
 
 默认键位以前缀为主，因此 Herdr 不会抢占 shell、编辑器、tmux 或终端应用的输入。在[配置参考](/docs/config-reference/)中搜索 `keys.` 可查看每个动作及其默认绑定。应用内帮助面板可通过 `prefix+?` 打开，其中会显示当前生效的绑定。
 
+`find_workspace`（`prefix+shift+f`）和 `find_agent`（`prefix+shift+a`）会打开边输入边过滤的选择器。工作区选择器按工作区名称、目录和分支匹配；agent 选择器按 agent 名称、类型、工作区和窗格标题匹配，并且无论侧边栏当前的 agent 视图如何，都会列出会话中的所有 agent。两者打开时都会聚焦搜索框，并选中当前工作区或当前聚焦的 agent，因此可以直接开始输入。使用方向键或 `ctrl+n`/`ctrl+p` 在匹配项之间移动，按 `ctrl+u` 清空过滤，按 Enter 跳转。过滤为空时按 Esc 关闭选择器；输入查询后按 Esc 会退回列表，在列表中可用 `j`/`k` 移动，再按一次 Esc 关闭。`focus_agent_panel`（`prefix+a`）不打开浮层，直接聚焦侧边栏 agent 列表中的第一项。
+
 当一个动作需要多个快捷键时，绑定也可以是数组：
 
 ```toml

@@ -124,6 +124,15 @@ pub(crate) fn agent_panel_entries_from(
     agent_panel_entries_with_runtimes(app, Some(terminal_runtimes))
 }
 
+/// All agent panel entries, skipping any session-wide agent-view filter — the
+/// agent picker searches every agent regardless of the active sidebar view.
+pub(crate) fn all_agent_panel_entries_from(
+    app: &AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+) -> Vec<AgentPanelEntry> {
+    collect_agent_panel_entries_with_runtimes(app, Some(terminal_runtimes))
+}
+
 fn agent_panel_entries_with_runtimes(
     app: &AppState,
     terminal_runtimes: Option<&TerminalRuntimeRegistry>,

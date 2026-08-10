@@ -798,11 +798,20 @@ pub enum Mode {
     GlobalMenu,
     KeybindHelp,
     Navigator,
+    WorkspacePicker,
+    AgentPicker,
 }
 
 impl Mode {
     pub(crate) fn mouse_motion_changes_view(self) -> bool {
-        matches!(self, Self::GlobalMenu | Self::ContextMenu | Self::Navigator)
+        matches!(
+            self,
+            Self::GlobalMenu
+                | Self::ContextMenu
+                | Self::Navigator
+                | Self::WorkspacePicker
+                | Self::AgentPicker
+        )
     }
 
     /// Whether keys in this mode are commands/navigation (an ASCII input source is wanted) rather
@@ -812,15 +821,17 @@ impl Mode {
     /// `sync_prefix_input_source` (gated by `switch_ascii_input_source_in_prefix`) so multi-level
     /// prefix commands keep ASCII until they return to the terminal.
     ///
-    /// Known limitation: the search boxes in `Navigator` and `KeybindHelp` are also held on ASCII,
-    /// since this `Mode`-level predicate can't see `search_focused` (non-ASCII filtering there
-    /// would need a runtime check).
+    /// Known limitation: the search boxes in `Navigator`, `KeybindHelp`, and the workspace/agent
+    /// pickers are also held on ASCII, since this `Mode`-level predicate can't see
+    /// `search_focused` (non-ASCII filtering there would need a runtime check).
     pub(crate) fn wants_ascii_input(self) -> bool {
         matches!(
             self,
             Mode::Prefix
                 | Mode::Navigate
                 | Mode::Navigator
+                | Mode::WorkspacePicker
+                | Mode::AgentPicker
                 | Mode::Copy
                 | Mode::Resize
                 | Mode::ConfirmClose
@@ -922,6 +933,141 @@ pub(crate) struct NavigatorState {
     pub state_filter: Option<NavigatorStateFilter>,
     pub expanded_workspaces: std::collections::HashSet<String>,
 }
+
+// ---------------------------------------------------------------------------
+// Workspace / agent fuzzy pickers
+// ---------------------------------------------------------------------------
+
+/// What accepting a picker row focuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PickerTarget {
+    Workspace { ws_idx: usize },
+    AgentPane { ws_idx: usize, pane_id: PaneId },
+}
+
+/// One row in the workspace or agent picker overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PickerEntry {
+    pub target: PickerTarget,
+    pub label: String,
+    pub detail: String,
+    pub status: AgentState,
+    pub seen: bool,
+    pub is_current: bool,
+    pub search_text: String,
+}
+
+impl PickerEntry {
+    fn matches_query(&self, query: &str) -> bool {
+        text_matches_query(query, &self.search_text)
+    }
+}
+
+/// Filter-as-you-type picker state, modelled on `WorktreeOpenState`.
+#[derive(Debug, Clone)]
+pub(crate) struct PickerState {
+    pub query: String,
+    pub selected: usize,
+    pub scroll: usize,
+    pub search_focused: bool,
+    /// Result rows the overlay can show, refreshed from `picker_body_rect()`
+    /// whenever the picker is opened or a key is handled. Scrolling to keep the
+    /// selection visible needs the real height: a viewport guess that is too
+    /// small leaves the top of a tall list scrolled off with blank rows below.
+    pub viewport: usize,
+}
+
+impl Default for PickerState {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            selected: 0,
+            scroll: 0,
+            search_focused: false,
+            viewport: PICKER_FALLBACK_VIEWPORT,
+        }
+    }
+}
+
+impl PickerState {
+    pub(crate) fn filtered_indices(&self, entries: &[PickerEntry]) -> Vec<usize> {
+        let query = self.query.trim();
+        entries
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, entry)| {
+                (query.is_empty() || entry.matches_query(query)).then_some(idx)
+            })
+            .collect()
+    }
+
+    pub(crate) fn selected_entry_index(&self, entries: &[PickerEntry]) -> Option<usize> {
+        let indices = self.filtered_indices(entries);
+        if indices.contains(&self.selected) {
+            Some(self.selected)
+        } else {
+            indices.first().copied()
+        }
+    }
+
+    /// After the query changes, select the first matching entry so Enter
+    /// accepts the best match immediately.
+    pub(crate) fn select_first_match(&mut self, entries: &[PickerEntry]) {
+        if let Some(selected) = self.selected_entry_index(entries) {
+            self.selected = selected;
+        }
+        self.ensure_selection_visible(entries);
+    }
+
+    pub(crate) fn move_selection(&mut self, entries: &[PickerEntry], delta: isize) {
+        let indices = self.filtered_indices(entries);
+        let Some(current) = self.selected_entry_index(entries) else {
+            return;
+        };
+        let pos = indices.iter().position(|idx| *idx == current).unwrap_or(0) as isize;
+        let next = (pos + delta).clamp(0, indices.len().saturating_sub(1) as isize) as usize;
+        self.selected = indices[next];
+        self.ensure_selection_visible(entries);
+    }
+
+    /// Index of `selected` within the filtered list — the rendered row offset.
+    pub(crate) fn selected_filtered_position(&self, entries: &[PickerEntry]) -> Option<usize> {
+        let selected = self.selected_entry_index(entries)?;
+        self.filtered_indices(entries)
+            .iter()
+            .position(|idx| *idx == selected)
+    }
+
+    pub(crate) fn ensure_selection_visible(&mut self, entries: &[PickerEntry]) {
+        let viewport = self.viewport;
+        self.ensure_selection_visible_in_viewport(entries, viewport);
+    }
+
+    pub(crate) fn ensure_selection_visible_in_viewport(
+        &mut self,
+        entries: &[PickerEntry],
+        viewport: usize,
+    ) {
+        if viewport == 0 {
+            self.scroll = 0;
+            return;
+        }
+        let filtered_len = self.filtered_indices(entries).len();
+        let max_scroll = filtered_len.saturating_sub(viewport);
+        if let Some(pos) = self.selected_filtered_position(entries) {
+            if pos < self.scroll {
+                self.scroll = pos;
+            } else if pos >= self.scroll.saturating_add(viewport) {
+                self.scroll = pos.saturating_add(1).saturating_sub(viewport);
+            }
+        }
+        self.scroll = self.scroll.min(max_scroll);
+    }
+}
+
+/// Conservative viewport used before layout geometry is available, so an
+/// unopened or zero-sized picker still keeps its selection on screen.
+pub(crate) const PICKER_FALLBACK_VIEWPORT: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CopyModeState {
@@ -1350,6 +1496,8 @@ pub struct AppState {
     pub request_submit_worktree_create: bool,
     pub request_submit_worktree_open: bool,
     pub request_submit_worktree_remove: bool,
+    pub request_accept_workspace_picker: bool,
+    pub request_accept_agent_picker: bool,
     pub request_reload_config: bool,
     /// Set when the headless server should ask attached clients to reload
     /// their client-local sound config from disk.
@@ -1373,6 +1521,8 @@ pub struct AppState {
     pub product_announcement: Option<ProductAnnouncementState>,
     pub keybind_help: KeybindHelpState,
     pub navigator: NavigatorState,
+    pub workspace_picker: PickerState,
+    pub agent_picker: PickerState,
     pub copy_mode: Option<CopyModeState>,
     pub workspace_scroll: usize,
     pub agent_panel_scroll: usize,
@@ -1716,6 +1866,8 @@ impl AppState {
             request_submit_worktree_create: false,
             request_submit_worktree_open: false,
             request_submit_worktree_remove: false,
+            request_accept_workspace_picker: false,
+            request_accept_agent_picker: false,
             request_reload_config: false,
             request_client_config_reload: false,
             request_clipboard_write: None,
@@ -1735,6 +1887,8 @@ impl AppState {
             product_announcement: None,
             keybind_help: KeybindHelpState::default(),
             navigator: NavigatorState::default(),
+            workspace_picker: PickerState::default(),
+            agent_picker: PickerState::default(),
             copy_mode: None,
             workspace_scroll: 0,
             agent_panel_scroll: 0,

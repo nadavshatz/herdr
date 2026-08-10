@@ -220,6 +220,12 @@ impl AppState {
             return None;
         }
 
+        // The pickers own their mouse handling (hover/click/scroll); swallow
+        // everything else so pane clicks can't bleed through the overlay.
+        if matches!(self.mode, Mode::WorkspacePicker | Mode::AgentPicker) {
+            return None;
+        }
+
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.selection = None;

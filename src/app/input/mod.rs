@@ -39,7 +39,7 @@ fn modified_url_click_modifier_matches_terminal_mouse_reporting() {
 mod clipboard;
 mod copy_mode;
 mod lease;
-mod modal;
+pub(crate) mod modal;
 mod mouse;
 mod navigate;
 mod overlays;
@@ -117,6 +117,7 @@ impl App {
                 Mode::Navigator => {
                     handle_navigator_key(&mut self.state, &self.terminal_runtimes, key_event)
                 }
+                Mode::WorkspacePicker | Mode::AgentPicker => self.handle_picker_key(key_event),
                 Mode::Terminal => unreachable!(),
             },
         }
@@ -241,6 +242,30 @@ impl App {
                     return false;
                 }
                 insert_keybind_help_query_text(&mut self.state, text);
+                true
+            }
+            Mode::WorkspacePicker => {
+                if !self.state.workspace_picker.search_focused {
+                    return false;
+                }
+                modal::insert_picker_search_text(
+                    &mut self.state,
+                    &self.terminal_runtimes,
+                    Mode::WorkspacePicker,
+                    text,
+                );
+                true
+            }
+            Mode::AgentPicker => {
+                if !self.state.agent_picker.search_focused {
+                    return false;
+                }
+                modal::insert_picker_search_text(
+                    &mut self.state,
+                    &self.terminal_runtimes,
+                    Mode::AgentPicker,
+                    text,
+                );
                 true
             }
             Mode::Copy => {
@@ -718,6 +743,8 @@ pub(crate) fn modal_paste_target_active(state: &AppState) -> bool {
             .as_ref()
             .is_some_and(|open| open.search_focused),
         Mode::Navigator => state.navigator.search_focused,
+        Mode::WorkspacePicker => state.workspace_picker.search_focused,
+        Mode::AgentPicker => state.agent_picker.search_focused,
         Mode::KeybindHelp => state.keybind_help.search_focused,
         Mode::Copy => state
             .copy_mode

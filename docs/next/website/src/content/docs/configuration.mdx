@@ -130,6 +130,8 @@ split_horizontal = "prefix+minus"
 
 The default keymap is prefix-first so Herdr does not steal input from shells, editors, tmux, or terminal apps. Search `keys.` in the [Config reference](/docs/config-reference/) to see every action and default binding. The in-app help panel at `prefix+?` shows the active bindings.
 
+`find_workspace` (`prefix+shift+f`) and `find_agent` (`prefix+shift+a`) open filter-as-you-type pickers. The workspace picker matches on workspace name, directory, and branch; the agent picker matches on agent name, kind, workspace, and pane title, and lists every agent in the session regardless of the sidebar's agent view. Both open with the search field already focused and the current workspace or focused agent selected, so you can type straight away. Use the arrow keys or `ctrl+n`/`ctrl+p` to move through matches, `ctrl+u` to clear the filter, and Enter to jump. Esc closes the picker while the filter is empty; once you have typed a query it steps back to the list, where `j`/`k` move and a second Esc closes. `focus_agent_panel` (`prefix+a`) skips the overlay and focuses the first agent in the sidebar's agents list.
+
 A binding may also be an array when one action needs multiple shortcuts:
 
 ```toml

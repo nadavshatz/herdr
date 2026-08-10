@@ -838,6 +838,31 @@ impl AppState {
             }
         }
     }
+
+    pub(crate) fn focus_picker_target(&mut self, target: super::state::PickerTarget) -> bool {
+        match target {
+            super::state::PickerTarget::Workspace { ws_idx } => {
+                if ws_idx >= self.workspaces.len() {
+                    return false;
+                }
+                self.switch_workspace(ws_idx);
+                self.mode = Mode::Terminal;
+                true
+            }
+            super::state::PickerTarget::AgentPane { ws_idx, pane_id } => {
+                if self
+                    .workspaces
+                    .get(ws_idx)
+                    .is_some_and(|ws| ws.find_tab_index_for_pane(pane_id).is_some())
+                {
+                    self.focus_pane_in_workspace(ws_idx, pane_id);
+                    self.mode = Mode::Terminal;
+                    return true;
+                }
+                false
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -316,6 +316,9 @@ pub struct Keybinds {
     pub close_workspace: ActionKeybinds,
     pub workspace_picker: ActionKeybinds,
     pub goto: ActionKeybinds,
+    pub find_workspace: ActionKeybinds,
+    pub find_agent: ActionKeybinds,
+    pub focus_agent_panel: ActionKeybinds,
     pub detach: ActionKeybinds,
     pub reload_config: ActionKeybinds,
     pub open_notification_target: ActionKeybinds,
@@ -484,6 +487,9 @@ impl Config {
             close_workspace: empty_action!(),
             workspace_picker: empty_action!(),
             goto: empty_action!(),
+            find_workspace: empty_action!(),
+            find_agent: empty_action!(),
+            focus_agent_panel: empty_action!(),
             detach: empty_action!(),
             reload_config: empty_action!(),
             open_notification_target: empty_action!(),
@@ -612,6 +618,9 @@ impl Config {
             apply_action!(keybinds.close_workspace, close_workspace, source);
             apply_action!(keybinds.workspace_picker, workspace_picker, source);
             apply_action!(keybinds.goto, goto, source);
+            apply_action!(keybinds.find_workspace, find_workspace, source);
+            apply_action!(keybinds.find_agent, find_agent, source);
+            apply_action!(keybinds.focus_agent_panel, focus_agent_panel, source);
             apply_action!(keybinds.detach, detach, source);
             apply_action!(keybinds.reload_config, reload_config, source);
             apply_action!(

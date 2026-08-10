@@ -17,6 +17,7 @@ mod git_refresh;
 mod ids;
 mod input;
 pub(crate) mod pane_graphics;
+mod pickers;
 mod popup;
 mod runtime;
 mod runtime_mutations;
@@ -548,6 +549,8 @@ impl App {
             request_submit_worktree_create: false,
             request_submit_worktree_open: false,
             request_submit_worktree_remove: false,
+            request_accept_workspace_picker: false,
+            request_accept_agent_picker: false,
             request_reload_config: false,
             request_client_config_reload: false,
             request_clipboard_write: None,
@@ -576,6 +579,8 @@ impl App {
             }),
             keybind_help: state::KeybindHelpState::default(),
             navigator: state::NavigatorState::default(),
+            workspace_picker: state::PickerState::default(),
+            agent_picker: state::PickerState::default(),
             copy_mode: None,
             workspace_scroll: 0,
             agent_panel_scroll: 0,
@@ -1040,6 +1045,18 @@ impl App {
             if self.state.request_submit_worktree_remove {
                 self.state.request_submit_worktree_remove = false;
                 self.submit_worktree_remove_via_api();
+                needs_render = true;
+            }
+
+            if self.state.request_accept_workspace_picker {
+                self.state.request_accept_workspace_picker = false;
+                self.accept_workspace_picker_selection();
+                needs_render = true;
+            }
+
+            if self.state.request_accept_agent_picker {
+                self.state.request_accept_agent_picker = false;
+                self.accept_agent_picker_selection();
                 needs_render = true;
             }
 
@@ -1912,6 +1929,13 @@ impl App {
             Mode::Navigator => {
                 input::handle_navigator_key(&mut self.state, &self.terminal_runtimes, key_event);
             }
+            Mode::WorkspacePicker | Mode::AgentPicker => {
+                input::modal::handle_picker_key_headless(
+                    &mut self.state,
+                    &self.terminal_runtimes,
+                    key_event,
+                );
+            }
             Mode::Terminal => {
                 // Should not be called in terminal mode.
             }
@@ -2171,6 +2195,8 @@ mod tests {
             Mode::Prefix,
             Mode::Navigate,
             Mode::Navigator,
+            Mode::WorkspacePicker,
+            Mode::AgentPicker,
             Mode::Copy,
             Mode::Resize,
             Mode::ConfirmClose,
